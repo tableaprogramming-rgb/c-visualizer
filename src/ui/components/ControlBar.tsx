@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { compileAndRun } from '../../interpreter'
 import { useTrace } from '../context/TraceContext'
+import { SampleProgramsMenu } from './SampleProgramsMenu'
 import '../styles/ControlBar.css'
 
 export function ControlBar() {
@@ -23,18 +24,20 @@ export function ControlBar() {
   return (
     <div className="control-bar">
       <button onClick={handleRun} className="btn btn-primary">
-        Run
+        ▶ Run
       </button>
       {hasTrace && (
         <>
           <button onClick={handlePlayPause} className="btn btn-secondary">
-            {isPlaying ? 'Pause' : 'Play'}
+            {isPlaying ? '⏸ Pause' : '▶ Play'}
           </button>
           <button onClick={handleReset} className="btn btn-secondary">
-            Reset
+            ↺ Reset
           </button>
         </>
       )}
+      <div className="control-bar-spacer" />
+      <SampleProgramsMenu />
     </div>
   )
 }
