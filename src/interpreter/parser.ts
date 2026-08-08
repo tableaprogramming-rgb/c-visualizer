@@ -99,8 +99,7 @@ export class Parser {
   // ========================================================================
 
   /**
-   * Parse a statement (expression, variable declaration, or block).
-   * For Milestone 2: only straight-line statements.
+   * Parse a statement (expression, variable declaration, block, or control flow).
    */
   private parseStatement(): Statement {
     const line = this.current().line
@@ -113,6 +112,31 @@ export class Parser {
     // Block: { ... }
     if (this.check('LBRACE')) {
       return this.parseBlock()
+    }
+
+    // If statement
+    if (this.matchTypes(['IF'])) {
+      return this.parseIfStmt(line)
+    }
+
+    // Switch statement
+    if (this.matchTypes(['SWITCH'])) {
+      return this.parseSwitchStmt(line)
+    }
+
+    // For loop
+    if (this.matchTypes(['FOR'])) {
+      return this.parseForStmt(line)
+    }
+
+    // While loop
+    if (this.matchTypes(['WHILE'])) {
+      return this.parseWhileStmt(line)
+    }
+
+    // Do-while loop
+    if (this.matchTypes(['DO'])) {
+      return this.parseDoWhileStmt(line)
     }
 
     // Return statement
@@ -141,6 +165,99 @@ export class Parser {
     const expr = this.parseExpressionInternal()
     this.consume('SEMICOLON', "Expected ';' after expression")
     return { kind: 'ExprStmt' as const, expression: expr, line }
+  }
+
+  private parseIfStmt(line: number): Statement {
+    this.consume('LPAREN', "Expected '(' after if")
+    const condition = this.parseExpressionInternal()
+    this.consume('RPAREN', "Expected ')' after if condition")
+    const thenBranch = this.parseStatement()
+    let elseBranch: Statement | undefined
+    if (this.matchTypes(['ELSE'])) {
+      elseBranch = this.parseStatement()
+    }
+    return { kind: 'IfStmt' as const, condition, thenBranch, elseBranch, line }
+  }
+
+  private parseSwitchStmt(line: number): Statement {
+    this.consume('LPAREN', "Expected '(' after switch")
+    const expression = this.parseExpressionInternal()
+    this.consume('RPAREN', "Expected ')' after switch expression")
+    this.consume('LBRACE', "Expected '{' after switch")
+
+    const cases: any[] = []
+    while (!this.check('RBRACE') && !this.check('EOF')) {
+      if (this.matchTypes(['CASE'])) {
+        const label = this.parseExpressionInternal()
+        this.consume('COLON', "Expected ':' after case label")
+        const statements: Statement[] = []
+        while (!this.check('CASE') && !this.check('DEFAULT') && !this.check('RBRACE')) {
+          statements.push(this.parseStatement())
+        }
+        cases.push({ label, statements, line: this.current().line })
+      } else if (this.matchTypes(['DEFAULT'])) {
+        this.consume('COLON', "Expected ':' after default")
+        const statements: Statement[] = []
+        while (!this.check('CASE') && !this.check('DEFAULT') && !this.check('RBRACE')) {
+          statements.push(this.parseStatement())
+        }
+        cases.push({ label: 'default' as const, statements, line: this.current().line })
+      } else {
+        throw this.error("Expected 'case' or 'default' in switch")
+      }
+    }
+    this.consume('RBRACE', "Expected '}' after switch body")
+    return { kind: 'SwitchStmt' as const, expression, cases, line }
+  }
+
+  private parseForStmt(line: number): Statement {
+    this.consume('LPAREN', "Expected '(' after for")
+    let init: Statement | undefined
+    if (!this.check('SEMICOLON')) {
+      if (this.isType(this.current())) {
+        init = this.parseVarDecl()
+        // parseVarDecl already consumes the semicolon
+      } else {
+        const expr = this.parseExpressionInternal()
+        this.consume('SEMICOLON', "Expected ';' after for init")
+        init = { kind: 'ExprStmt' as const, expression: expr, line }
+      }
+    } else {
+      this.advance() // consume semicolon
+    }
+
+    let condition: Expression | undefined
+    if (!this.check('SEMICOLON')) {
+      condition = this.parseExpressionInternal()
+    }
+    this.consume('SEMICOLON', "Expected ';' after for condition")
+
+    let update: Expression | undefined
+    if (!this.check('RPAREN')) {
+      update = this.parseExpressionInternal()
+    }
+    this.consume('RPAREN', "Expected ')' after for clauses")
+
+    const body = this.parseStatement()
+    return { kind: 'ForStmt' as const, init, condition, update, body, line }
+  }
+
+  private parseWhileStmt(line: number): Statement {
+    this.consume('LPAREN', "Expected '(' after while")
+    const condition = this.parseExpressionInternal()
+    this.consume('RPAREN', "Expected ')' after while condition")
+    const body = this.parseStatement()
+    return { kind: 'WhileStmt' as const, condition, body, line }
+  }
+
+  private parseDoWhileStmt(line: number): Statement {
+    const body = this.parseStatement()
+    this.consume('WHILE', "Expected 'while' after do body")
+    this.consume('LPAREN', "Expected '(' after while")
+    const condition = this.parseExpressionInternal()
+    this.consume('RPAREN', "Expected ')' after while condition")
+    this.consume('SEMICOLON', "Expected ';' after do-while statement")
+    return { kind: 'DoWhileStmt' as const, body, condition, line }
   }
 
   /**

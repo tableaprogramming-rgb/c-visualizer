@@ -34,6 +34,11 @@ interface ExecutionState {
 
   // Program AST for function lookup
   program: Program
+
+  // Control flow state
+  shouldBreak: boolean
+  shouldContinue: boolean
+  shouldReturn: boolean
 }
 
 export function traceProgram(program: Program): { steps: Step[]; stdout: string; error?: RuntimeError; truncated?: boolean } {
@@ -44,6 +49,9 @@ export function traceProgram(program: Program): { steps: Step[]; stdout: string;
     steps: [],
     stepCount: 0,
     program,
+    shouldBreak: false,
+    shouldContinue: false,
+    shouldReturn: false,
   }
 
   try {
@@ -67,20 +75,20 @@ export function traceProgram(program: Program): { steps: Step[]; stdout: string;
       stdout: state.stdout,
     }
   } catch (error) {
-    if (error instanceof RuntimeError) {
-      return {
-        steps: state.steps,
-        stdout: state.stdout,
-        error,
-      }
-    }
-
     if (state.stepCount >= STEP_CAP) {
       return {
         steps: state.steps,
         stdout: state.stdout,
         error: new RuntimeError(0, 'STEP_LIMIT_EXCEEDED', 'Execution stopped: possible infinite loop (5000 step limit reached)'),
         truncated: true,
+      }
+    }
+
+    if (error instanceof RuntimeError) {
+      return {
+        steps: state.steps,
+        stdout: state.stdout,
+        error,
       }
     }
 
@@ -94,7 +102,138 @@ export function traceProgram(program: Program): { steps: Step[]; stdout: string;
 
 function executeBlock(state: ExecutionState, statements: Statement[]): void {
   for (const stmt of statements) {
+    if (state.shouldBreak || state.shouldContinue || state.shouldReturn) {
+      break
+    }
     executeStatement(state, stmt)
+  }
+}
+
+function executeIfStmt(state: ExecutionState, stmt: any): void {
+  const condition = evaluateExpression(state, stmt.condition)
+  const isTruthy_ = isTruthy(condition.value)
+
+  addStep(state, stmt.line, 'condition', `If condition evaluated to ${isTruthy_ ? 'true' : 'false'}`)
+
+  if (isTruthy_) {
+    executeStatement(state, stmt.thenBranch)
+  } else if (stmt.elseBranch) {
+    executeStatement(state, stmt.elseBranch)
+  }
+}
+
+function executeForStmt(state: ExecutionState, stmt: any): void {
+  // Create new scope for loop variables
+  state.scopes.push(new Map())
+
+  // Initialize
+  if (stmt.init) {
+    executeStatement(state, stmt.init)
+  }
+
+  // Loop
+  while (true) {
+    // Check condition
+    if (stmt.condition) {
+      const condition = evaluateExpression(state, stmt.condition)
+      if (!isTruthy(condition.value)) {
+        break
+      }
+    }
+
+    // Execute body
+    state.shouldContinue = false
+    executeStatement(state, stmt.body)
+
+    if (state.shouldBreak) {
+      state.shouldBreak = false
+      break
+    }
+
+    // Update
+    if (stmt.update) {
+      evaluateExpression(state, stmt.update)
+    }
+
+    addStep(state, stmt.line, 'loop-iteration', 'For loop iteration')
+  }
+
+  // Pop loop scope
+  state.scopes.pop()
+}
+
+function executeWhileStmt(state: ExecutionState, stmt: any): void {
+  while (true) {
+    const condition = evaluateExpression(state, stmt.condition)
+    if (!isTruthy(condition.value)) {
+      break
+    }
+
+    addStep(state, stmt.line, 'condition', 'While condition evaluated to true')
+
+    state.shouldContinue = false
+    executeStatement(state, stmt.body)
+
+    if (state.shouldBreak) {
+      state.shouldBreak = false
+      break
+    }
+  }
+}
+
+function executeDoWhileStmt(state: ExecutionState, stmt: any): void {
+  do {
+    state.shouldContinue = false
+    executeStatement(state, stmt.body)
+
+    if (state.shouldBreak) {
+      state.shouldBreak = false
+      break
+    }
+
+    const condition = evaluateExpression(state, stmt.condition)
+    if (!isTruthy(condition.value)) {
+      break
+    }
+
+    addStep(state, stmt.line, 'loop-iteration', 'Do-while loop iteration')
+  } while (true)
+}
+
+function executeSwitchStmt(state: ExecutionState, stmt: any): void {
+  const switchValue = evaluateExpression(state, stmt.expression)
+
+  // Find starting index for execution (first matching case or default)
+  let startIndex = -1
+
+  for (let i = 0; i < stmt.cases.length; i++) {
+    const caseClause = stmt.cases[i]
+    if (caseClause.label === 'default') {
+      // Remember default position but keep looking for matching case
+      if (startIndex === -1) {
+        startIndex = i
+      }
+    } else {
+      const caseVal = evaluateExpression(state, caseClause.label)
+      if (switchValue.value === caseVal.value) {
+        startIndex = i
+        break // Found exact match, use it
+      }
+    }
+  }
+
+  // Execute from startIndex onward (fall-through behavior)
+  if (startIndex >= 0) {
+    for (let i = startIndex; i < stmt.cases.length; i++) {
+      const caseClause = stmt.cases[i]
+      for (const caseStmt of caseClause.statements) {
+        if (state.shouldBreak) {
+          state.shouldBreak = false
+          return
+        }
+        executeStatement(state, caseStmt)
+      }
+    }
   }
 }
 
@@ -143,25 +282,42 @@ function executeStatement(state: ExecutionState, stmt: Statement): void {
       break
 
     case 'ReturnStmt':
-      // For Milestone 3 (straight-line only), just stop execution
-      // In later milestones, this will unwind the call stack
       if (stmt.value) {
         evaluateExpression(state, stmt.value)
       }
       addStep(state, stmt.line, 'return', 'Return statement executed')
+      state.shouldReturn = true
       break
 
     case 'BreakStmt':
+      state.shouldBreak = true
+      addStep(state, stmt.line, 'return', 'Break statement executed')
+      break
+
     case 'ContinueStmt':
-      // These require control flow; skip for Milestone 3
+      state.shouldContinue = true
+      addStep(state, stmt.line, 'return', 'Continue statement executed')
       break
 
     case 'IfStmt':
+      executeIfStmt(state, stmt)
+      break
+
     case 'ForStmt':
+      executeForStmt(state, stmt)
+      break
+
     case 'WhileStmt':
+      executeWhileStmt(state, stmt)
+      break
+
     case 'DoWhileStmt':
+      executeDoWhileStmt(state, stmt)
+      break
+
     case 'SwitchStmt':
-      throw new RuntimeError(stmt.line, 'INVALID_OPERATION', 'Control flow not supported in Milestone 3')
+      executeSwitchStmt(state, stmt)
+      break
 
     default:
       const _exhaustive: never = stmt
