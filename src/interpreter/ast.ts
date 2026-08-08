@@ -6,6 +6,8 @@
 
 import type { CType } from './types'
 
+export type { CType }
+
 // ============================================================================
 // EXPRESSIONS (Milestone 1)
 // ============================================================================
@@ -111,7 +113,7 @@ export interface CastExpr {
 }
 
 // ============================================================================
-// STATEMENTS (Placeholders for later milestones)
+// STATEMENTS (Milestone 2+)
 // ============================================================================
 
 export type Statement = ExprStmt | VarDeclStmt | BlockStmt | IfStmt | ForStmt | WhileStmt | DoWhileStmt | SwitchStmt | ReturnStmt | BreakStmt | ContinueStmt
@@ -125,7 +127,11 @@ export interface ExprStmt {
 export interface VarDeclStmt {
   kind: 'VarDeclStmt'
   declType: CType
-  declarators: { name: string; arraySize?: number; initializer?: Expression | Expression[] }[]
+  declarators: {
+    name: string
+    arraySize?: number
+    initializer?: Expression | Expression[]
+  }[]
   line: number
 }
 
@@ -145,7 +151,7 @@ export interface IfStmt {
 
 export interface ForStmt {
   kind: 'ForStmt'
-  init?: Statement
+  init?: Statement | VarDeclStmt
   condition?: Expression
   update?: Expression
   body: Statement
@@ -174,7 +180,7 @@ export interface SwitchStmt {
 }
 
 export interface CaseClause {
-  label: Expression | 'default' // 'default' for default case
+  label: Expression | 'default'
   statements: Statement[]
   line: number
 }

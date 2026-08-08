@@ -5,7 +5,7 @@
  */
 
 import type { Token, TokenType } from './tokens'
-import type { Expression, BinaryOp, Identifier } from './ast'
+import type { Expression, BinaryOp, Identifier, Statement, BlockStmt, FunctionDecl, Program, VarDeclStmt, CType } from './ast'
 
 interface ParseError {
   kind: 'ParseError'
@@ -44,6 +44,200 @@ export class Parser {
   }
 
   // ========================================================================
+  // Program and Function Parsing (Milestone 2)
+  // ========================================================================
+
+  /**
+   * Parse a complete program: optional #include, then function declarations.
+   * Entry point for full program parsing.
+   */
+  parseProgram(): Program {
+    const functions: FunctionDecl[] = []
+
+    while (this.current().type !== 'EOF') {
+      const func = this.parseFunctionDecl()
+      functions.push(func)
+    }
+
+    return { kind: 'Program', functions }
+  }
+
+  /**
+   * Parse a function declaration: TYPE NAME(params) { body }
+   */
+  private parseFunctionDecl(): FunctionDecl {
+    const line = this.current().line
+    const returnType = this.parseType()
+    const name = this.consume('IDENTIFIER', 'Expected function name').lexeme
+    this.consume('LPAREN', "Expected '(' after function name")
+
+    // Parse parameters
+    const params: { name: string; type: CType; arraySize?: number }[] = []
+    if (!this.check('RPAREN')) {
+      do {
+        const paramType = this.parseType()
+        const paramName = this.consume('IDENTIFIER', 'Expected parameter name').lexeme
+        let arraySize: number | undefined
+        if (this.matchTypes(['LBRACKET'])) {
+          const sizeToken = this.consume('INT_LITERAL', 'Expected array size')
+          arraySize = sizeToken.value as number
+          this.consume('RBRACKET', "Expected ']'")
+        }
+        params.push({ name: paramName, type: paramType, arraySize })
+      } while (this.matchTypes(['COMMA']))
+    }
+
+    this.consume('RPAREN', "Expected ')' after parameters")
+
+    const body = this.parseBlock()
+
+    return { kind: 'FunctionDecl', name, returnType, params, body, line }
+  }
+
+  // ========================================================================
+  // Statement Parsing (Milestone 2+)
+  // ========================================================================
+
+  /**
+   * Parse a statement (expression, variable declaration, or block).
+   * For Milestone 2: only straight-line statements.
+   */
+  private parseStatement(): Statement {
+    const line = this.current().line
+
+    // Variable declaration: TYPE NAME ...;
+    if (this.isType(this.current())) {
+      return this.parseVarDecl()
+    }
+
+    // Block: { ... }
+    if (this.check('LBRACE')) {
+      return this.parseBlock()
+    }
+
+    // Return statement
+    if (this.matchTypes(['RETURN'])) {
+      let value: Expression | undefined
+      if (!this.check('SEMICOLON')) {
+        value = this.parseExpressionInternal()
+      }
+      this.consume('SEMICOLON', "Expected ';' after return statement")
+      return { kind: 'ReturnStmt' as const, value, line }
+    }
+
+    // Break statement
+    if (this.matchTypes(['BREAK'])) {
+      this.consume('SEMICOLON', "Expected ';' after break")
+      return { kind: 'BreakStmt' as const, line }
+    }
+
+    // Continue statement
+    if (this.matchTypes(['CONTINUE'])) {
+      this.consume('SEMICOLON', "Expected ';' after continue")
+      return { kind: 'ContinueStmt' as const, line }
+    }
+
+    // Expression statement
+    const expr = this.parseExpressionInternal()
+    this.consume('SEMICOLON', "Expected ';' after expression")
+    return { kind: 'ExprStmt' as const, expression: expr, line }
+  }
+
+  /**
+   * Parse a variable declaration: TYPE NAME [= INIT] [, NAME2 [= INIT2]] ...;
+   */
+  private parseVarDecl(): VarDeclStmt {
+    const line = this.current().line
+    const declType = this.parseType()
+    const declarators: VarDeclStmt['declarators'] = []
+
+    do {
+      const name = this.consume('IDENTIFIER', 'Expected variable name').lexeme
+      let arraySize: number | undefined
+      let initializer: Expression | Expression[] | undefined
+
+      // Array declaration: NAME[SIZE]
+      if (this.matchTypes(['LBRACKET'])) {
+        const sizeToken = this.consume('INT_LITERAL', 'Expected array size')
+        arraySize = sizeToken.value as number
+        this.consume('RBRACKET', "Expected ']'")
+      }
+
+      // Initializer: = VALUE or = {V1, V2, ...}
+      if (this.matchTypes(['ASSIGN'])) {
+        if (this.check('LBRACE')) {
+          // Array initializer: {v1, v2, ...}
+          this.advance() // {
+          const values: Expression[] = []
+          if (!this.check('RBRACE')) {
+            do {
+              values.push(this.parseExpressionInternal())
+            } while (this.matchTypes(['COMMA']))
+          }
+          this.consume('RBRACE', "Expected '}'")
+          initializer = values
+        } else {
+          // Simple initializer
+          initializer = this.parseExpressionInternal()
+        }
+      }
+
+      declarators.push({ name, arraySize, initializer })
+    } while (this.matchTypes(['COMMA']))
+
+    this.consume('SEMICOLON', "Expected ';' after variable declaration")
+    return { kind: 'VarDeclStmt' as const, declType, declarators, line }
+  }
+
+  /**
+   * Parse a block: { statement* }
+   */
+  private parseBlock(): BlockStmt {
+    const line = this.current().line
+    this.consume('LBRACE', "Expected '{'")
+
+    const statements: Statement[] = []
+    while (!this.check('RBRACE') && !this.check('EOF')) {
+      statements.push(this.parseStatement())
+    }
+
+    this.consume('RBRACE', "Expected '}'")
+    return { kind: 'BlockStmt' as const, statements, line }
+  }
+
+  // ========================================================================
+  // Helper methods
+  // ========================================================================
+
+  /**
+   * Parse a C type keyword (int, float, char, double, void).
+   */
+  private parseType(): CType {
+    const token = this.current()
+    if (token.type === 'INT_KW') {
+      this.advance()
+      return 'int'
+    }
+    if (token.type === 'FLOAT_KW') {
+      this.advance()
+      return 'float'
+    }
+    if (token.type === 'CHAR_KW') {
+      this.advance()
+      return 'char'
+    }
+    if (token.type === 'DOUBLE_KW') {
+      this.advance()
+      return 'double'
+    }
+    if (token.type === 'VOID_KW') {
+      this.advance()
+      return 'void'
+    }
+    throw this.error('Expected a type (int, float, char, double, void)', 'Unknown type keyword')
+  }
+
+  // ========================================================================
   // Precedence climbing for binary operators (lowest to highest precedence)
   // ========================================================================
 
@@ -51,9 +245,12 @@ export class Parser {
     const expr = this.parseTernary()
 
     if (this.matchTypes(['ASSIGN', 'PLUS_ASSIGN', 'MINUS_ASSIGN', 'STAR_ASSIGN', 'SLASH_ASSIGN', 'PERCENT_ASSIGN'])) {
-      // For now, treat assignment as a special case — just error if it appears
-      // (assignments are statement-level, not expressions in strict C)
-      throw this.error('Assignment operators not supported in expression context', 'Did you mean to use this in a statement?')
+      const operator = this.previous().lexeme as BinaryOp
+      const line = expr.line
+      // In C, assignment is an expression with right-to-left associativity
+      // So we recursively parse the right side which allows chaining: a = b = c
+      const right = this.parseAssignment()
+      return { kind: 'BinaryExpr' as const, operator, left: expr, right, line }
     }
 
     return expr
@@ -284,8 +481,18 @@ export class Parser {
 }
 
 
-export function parse(tokens: Token[]): Expression {
+/**
+ * Parse an expression from tokens.
+ */
+export function parseExpression(tokens: Token[]): Expression {
   return new Parser(tokens).parseExpression()
+}
+
+/**
+ * Parse a complete program from tokens.
+ */
+export function parseProgram(tokens: Token[]): Program {
+  return new Parser(tokens).parseProgram()
 }
 
 export type { ParseError }
