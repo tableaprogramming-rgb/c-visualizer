@@ -3,6 +3,91 @@ import { compileAndRun } from './index'
 import { lex } from './lexer'
 import { parseProgram } from './parser'
 
+describe('Tracer - Error Handling', () => {
+  describe('compile errors (parse failures)', () => {
+    it('should report missing semicolon', () => {
+      const source = `void main() { int x = 5 }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('CompileError')
+    })
+
+    it('should report undefined type', () => {
+      const source = `void main() { unknown x = 5; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('CompileError')
+    })
+
+    it('should report unexpected token', () => {
+      const source = `void main() { int x = ; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('CompileError')
+    })
+  })
+
+  describe('runtime errors (execution failures)', () => {
+    it('should report division by zero', () => {
+      const source = `void main() { int x = 10 / 0; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('DIVISION_BY_ZERO')
+    })
+
+    it('should report undefined variable', () => {
+      const source = `void main() { int x = y + 5; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('UNDEFINED_VARIABLE')
+    })
+
+    it('should report undefined function', () => {
+      const source = `void main() { int x = undefined_func(5); }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('UNDEFINED_FUNCTION')
+    })
+
+    it('should report array out of bounds on read', () => {
+      const source = `void main() { int arr[3] = {1, 2, 3}; int x = arr[10]; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('ARRAY_OUT_OF_BOUNDS')
+    })
+
+    it('should report array out of bounds on write', () => {
+      const source = `void main() { int arr[3]; arr[10] = 5; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('ARRAY_OUT_OF_BOUNDS')
+    })
+
+    it('should report step limit exceeded on infinite loop', () => {
+      const source = `void main() { while (1) {} }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.error?.kind).toBe('RuntimeError')
+      expect(result.error?.code).toBe('STEP_LIMIT_EXCEEDED')
+      expect(result.truncated).toBe(true)
+    })
+
+    it('should preserve partial trace on error', () => {
+      const source = `void main() { int x = 5; printf("%d\\n", x); int y = 10 / 0; }`
+      const result = compileAndRun(source)
+      expect(result.error).toBeDefined()
+      expect(result.steps.length).toBeGreaterThan(0)
+      // Trace should include successful steps before error
+      expect(result.steps.some(s => s.stdout.includes('5'))).toBe(true)
+    })
+  })
+})
+
 describe('Tracer - Straight-Line Programs', () => {
   describe('variable declarations and assignments', () => {
     it('should trace simple variable declaration', () => {
