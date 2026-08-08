@@ -197,6 +197,61 @@ describe('Tracer - Straight-Line Programs', () => {
       expect(result.error).toBeDefined()
       expect(result.error?.code).toBe('ARRAY_OUT_OF_BOUNDS')
     })
+
+    it('should assign to array elements', () => {
+      const source = `
+        void main() {
+          int arr[3];
+          arr[0] = 10;
+          arr[1] = 20;
+          arr[2] = 30;
+          printf("%d %d %d", arr[0], arr[1], arr[2]);
+        }
+      `
+      const result = compileAndRun(source)
+      expect(result.error).toBeUndefined()
+      expect(result.steps.some(s => s.stdout.includes('10'))).toBe(true)
+      expect(result.steps.some(s => s.stdout.includes('20'))).toBe(true)
+      expect(result.steps.some(s => s.stdout.includes('30'))).toBe(true)
+    })
+
+    it('should use arrays in loops', () => {
+      const source = `
+        void main() {
+          int arr[5] = {1, 2, 3, 4, 5};
+          int sum = 0;
+          for (int i = 0; i < 5; i++) {
+            sum = sum + arr[i];
+          }
+          printf("%d", sum);
+        }
+      `
+      const result = compileAndRun(source)
+      expect(result.error).toBeUndefined()
+      // 1 + 2 + 3 + 4 + 5 = 15
+      expect(result.steps.some(s => s.stdout.includes('15'))).toBe(true)
+    })
+
+    it('should pass arrays to functions', () => {
+      const source = `
+        int sum_array(int arr[5]) {
+          int sum = 0;
+          for (int i = 0; i < 5; i++) {
+            sum = sum + arr[i];
+          }
+          return sum;
+        }
+        void main() {
+          int arr[5] = {2, 4, 6, 8, 10};
+          int result = sum_array(arr);
+          printf("%d", result);
+        }
+      `
+      const result = compileAndRun(source)
+      expect(result.error).toBeUndefined()
+      // 2 + 4 + 6 + 8 + 10 = 30
+      expect(result.steps.some(s => s.stdout.includes('30'))).toBe(true)
+    })
   })
 
   describe('printf output', () => {

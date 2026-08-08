@@ -259,16 +259,27 @@ function executeStatement(state: ExecutionState, stmt: Statement): void {
       for (const decl of stmt.declarators) {
         let value: number | string | (number | string)[]
 
-        if (decl.initializer) {
+        if (decl.arraySize !== undefined) {
+          // Array declaration
+          if (decl.initializer && Array.isArray(decl.initializer)) {
+            // Array with initializer: int arr[] = {1, 2, 3}
+            value = decl.initializer.map(expr => evaluateExpression(state, expr).value) as any
+          } else {
+            // Array without initializer: int arr[5]
+            // Initialize with default values (0 for int/float, empty string for char)
+            const defaultVal = stmt.declType === 'char' ? '' : 0
+            value = new Array(decl.arraySize).fill(defaultVal)
+          }
+        } else if (decl.initializer) {
           if (Array.isArray(decl.initializer)) {
-            // Array initializer
+            // Array initializer without explicit size
             value = decl.initializer.map(expr => evaluateExpression(state, expr).value) as any
           } else {
             // Single initializer
             value = evaluateExpression(state, decl.initializer).value
           }
         } else {
-          // Default: 0 for numbers, empty string for char
+          // Default scalar: 0 for numbers, empty string for char
           value = stmt.declType === 'char' ? '' : 0
         }
 
@@ -708,6 +719,9 @@ function updateVariable(state: ExecutionState, lvalue: Expression, newValue: any
     const indexVal = evaluateExpression(state, lvalue.index)
     const index = Math.floor(toNumber(indexVal.value))
     if (Array.isArray(arrayVal.value)) {
+      if (index < 0 || index >= arrayVal.value.length) {
+        throw new RuntimeError(lvalue.line, 'ARRAY_OUT_OF_BOUNDS', `Array index ${index} out of bounds (size ${arrayVal.value.length})`)
+      }
       arrayVal.value[index] = newValue
     }
   }
