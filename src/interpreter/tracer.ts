@@ -18,10 +18,16 @@ interface Value {
 
 interface ExecutionState {
   // Variable storage: stack of scopes (innermost last)
+  // Each function call creates new scopes, each block creates a scope
   scopes: Map<string, Value>[]
 
-  // Call stack: for tracking function calls
-  callStack: { functionName: string; returnLine: number }[]
+  // Call stack: for tracking function calls with return info
+  callStack: {
+    functionName: string
+    returnLine: number
+    args: { name: string; value: any }[]
+    scopeDepth: number // How many scopes were active when function was called
+  }[]
 
   // Output accumulator
   stdout: string
@@ -39,6 +45,7 @@ interface ExecutionState {
   shouldBreak: boolean
   shouldContinue: boolean
   shouldReturn: boolean
+  returnValue?: any
 }
 
 export function traceProgram(program: Program): { steps: Step[]; stdout: string; error?: RuntimeError; truncated?: boolean } {
@@ -52,6 +59,7 @@ export function traceProgram(program: Program): { steps: Step[]; stdout: string;
     shouldBreak: false,
     shouldContinue: false,
     shouldReturn: false,
+    returnValue: undefined,
   }
 
   try {
@@ -283,9 +291,11 @@ function executeStatement(state: ExecutionState, stmt: Statement): void {
 
     case 'ReturnStmt':
       if (stmt.value) {
-        evaluateExpression(state, stmt.value)
+        state.returnValue = evaluateExpression(state, stmt.value)
+      } else {
+        state.returnValue = { type: 'void', value: 0 }
       }
-      addStep(state, stmt.line, 'return', 'Return statement executed')
+      addStep(state, stmt.line, 'return', `Return statement executed with value ${state.returnValue.value}`)
       state.shouldReturn = true
       break
 
@@ -525,7 +535,57 @@ function evaluateCallExpr(state: ExecutionState, expr: any): Value {
     return handlePrintf(state, expr.args, expr.line)
   }
 
-  throw new RuntimeError(expr.line, 'UNDEFINED_FUNCTION', `Function ${expr.callee.name}() not found`)
+  // Look up the function
+  const func = state.program.functions.find(f => f.name === expr.callee.name)
+  if (!func) {
+    throw new RuntimeError(expr.line, 'UNDEFINED_FUNCTION', `Function ${expr.callee.name}() not found`)
+  }
+
+  // Evaluate arguments
+  const argValues = expr.args.map((arg: Expression) => evaluateExpression(state, arg))
+
+  // Create new scope for function with parameters
+  const funcScope = new Map<string, Value>()
+  for (let i = 0; i < func.params.length; i++) {
+    const param = func.params[i]
+    const argVal = argValues[i] || { type: param.type, value: 0 }
+    funcScope.set(param.name, { type: param.type, value: argVal.value })
+  }
+
+  // Push call stack frame
+  state.scopes.push(funcScope)
+  state.callStack.push({
+    functionName: expr.callee.name,
+    returnLine: expr.line,
+    args: func.params.map((p, i) => ({ name: p.name, value: argValues[i]?.value })),
+    scopeDepth: state.scopes.length,
+  })
+
+  // Add call step
+  addStep(state, expr.line, 'call', `Called ${expr.callee.name}()`)
+
+  // Execute function body
+  state.shouldReturn = false
+  state.returnValue = undefined
+  executeBlock(state, func.body.statements)
+
+  // Capture return value
+  const returnVal = state.returnValue || { type: func.returnType, value: 0 }
+  state.returnValue = undefined
+
+  // Reset control flow flags (they are local to the function call)
+  state.shouldReturn = false
+  state.shouldBreak = false
+  state.shouldContinue = false
+
+  // Pop call stack
+  state.callStack.pop()
+  state.scopes.pop()
+
+  // Add return step
+  addStep(state, expr.line, 'return', `Returned from ${expr.callee.name}()`)
+
+  return returnVal
 }
 
 // ============================================================================
@@ -701,6 +761,15 @@ function buildScopeFromState(state: ExecutionState): Scope {
   return { kind: 'global', label: 'global', variables }
 }
 
+function buildCallStack(state: ExecutionState): any[] {
+  return state.callStack.map(frame => ({
+    functionName: frame.functionName,
+    args: frame.args,
+    returnLine: frame.returnLine,
+    scopes: [], // Local scopes would go here in full implementation
+  }))
+}
+
 function addStep(state: ExecutionState, line: number, eventType: string, description: string): void {
   state.stepCount++
   const event: StepEvent = { type: eventType, variable: '' } as any
@@ -710,7 +779,7 @@ function addStep(state: ExecutionState, line: number, eventType: string, descrip
     line,
     description,
     globals: buildScopeFromState(state),
-    callStack: [],
+    callStack: buildCallStack(state),
     stdout: state.stdout,
     event,
   }
