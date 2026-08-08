@@ -9,6 +9,8 @@ import { parseProgram } from './parser'
 import { traceProgram } from './tracer'
 import { CompileError, RuntimeError } from './errors'
 
+export type { RunResult }
+
 /**
  * Compiles and runs a C source program, returning a precomputed execution trace.
  *

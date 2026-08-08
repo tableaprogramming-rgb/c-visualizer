@@ -1,0 +1,62 @@
+.call-stack-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 4px;
+  flex: 1;
+}
+
+.call-stack-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #cccccc;
+}
+
+.call-stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 300px;
+}
+
+.call-frame {
+  padding: 8px;
+  background: #252526;
+  border-left: 3px solid #007acc;
+  border-radius: 2px;
+  font-size: 12px;
+}
+
+.frame-name {
+  font-weight: 600;
+  color: #9cdcfe;
+  margin-bottom: 4px;
+}
+
+.frame-args {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.arg {
+  color: #cccccc;
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+}
+
+.arg-name {
+  color: #ce9178;
+  font-weight: 500;
+}
+
+.placeholder {
+  color: #666666;
+  font-size: 12px;
+  font-style: italic;
+}

@@ -1,0 +1,56 @@
+.error-banner {
+  padding: 12px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+.error-banner.compile-error {
+  background: #5f1f1f;
+  border-left: 4px solid #cd3131;
+}
+
+.error-banner.runtime-error {
+  background: #4f2c1f;
+  border-left: 4px solid #d9a574;
+}
+
+.error-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #f8f8f8;
+}
+
+.error-message {
+  margin: 0;
+  font-size: 12px;
+  color: #cccccc;
+}
+
+.error-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #b5cea8;
+  font-style: italic;
+}
+
+.error-location {
+  margin: 0;
+  font-size: 11px;
+  color: #999999;
+}
+
+.truncation-warning {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: #f8f8f8;
+  font-weight: 500;
+}

@@ -1,0 +1,28 @@
+.code-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #333;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #1e1e1e;
+}
+
+.editor-input {
+  flex: 1;
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.editor-input :global(.cm-editor) {
+  height: 100% !important;
+}
+
+.editor-input :global(.cm-gutter) {
+  background-color: #252526;
+}
+
+.editor-input :global(.cm-gutterMarker) {
+  color: #858585;
+}

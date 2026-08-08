@@ -1,0 +1,65 @@
+.variables-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 4px;
+  flex: 1;
+}
+
+.variables-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #cccccc;
+}
+
+.variables-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.variables-table thead {
+  background: #252526;
+  border-bottom: 1px solid #3e3e42;
+}
+
+.variables-table th {
+  padding: 6px 8px;
+  text-align: left;
+  font-weight: 600;
+  color: #999999;
+}
+
+.variables-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #3e3e42;
+  color: #cccccc;
+}
+
+.variables-table tr.changed {
+  background: #1a3a2a;
+}
+
+.var-name {
+  font-weight: 500;
+  color: #9cdcfe;
+}
+
+.var-type {
+  color: #ce9178;
+}
+
+.var-value {
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  color: #b5cea8;
+}
+
+.placeholder {
+  color: #666666;
+  font-size: 12px;
+  font-style: italic;
+}
