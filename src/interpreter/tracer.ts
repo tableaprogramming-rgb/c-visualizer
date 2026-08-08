@@ -1,0 +1,563 @@
+/**
+ * Tracer/Evaluator for C (subset).
+ * Executes parsed AST and produces a precomputed execution trace.
+ * Milestone 3: Straight-line programs only (no control flow).
+ */
+
+import type { Expression, Statement, Program, CType } from './ast'
+import type { Variable, Scope, Step, StepEvent } from './types'
+import { RuntimeError } from './errors'
+
+// Step cap: halt and report infinite loop if exceeded
+const STEP_CAP = 5000
+
+interface Value {
+  type: CType
+  value: number | string | (number | string)[]
+}
+
+interface ExecutionState {
+  // Variable storage: stack of scopes (innermost last)
+  scopes: Map<string, Value>[]
+
+  // Call stack: for tracking function calls
+  callStack: { functionName: string; returnLine: number }[]
+
+  // Output accumulator
+  stdout: string
+
+  // Execution trace
+  steps: Step[]
+
+  // Step counter for infinite loop detection
+  stepCount: number
+
+  // Program AST for function lookup
+  program: Program
+}
+
+export function traceProgram(program: Program): { steps: Step[]; stdout: string; error?: RuntimeError; truncated?: boolean } {
+  const state: ExecutionState = {
+    scopes: [new Map()], // Start with global scope
+    callStack: [],
+    stdout: '',
+    steps: [],
+    stepCount: 0,
+    program,
+  }
+
+  try {
+    // Find and execute main function
+    const mainFunc = program.functions.find(f => f.name === 'main')
+    if (!mainFunc) {
+      throw new RuntimeError(0, 'UNDEFINED_FUNCTION', 'No main() function found')
+    }
+
+    // Add initial step
+    addStep(state, 0, 'program-start', 'Program execution started')
+
+    // Execute main's body
+    executeBlock(state, mainFunc.body.statements)
+
+    // Add final step
+    addStep(state, mainFunc.body.line, 'program-end', 'Program execution completed')
+
+    return {
+      steps: state.steps,
+      stdout: state.stdout,
+    }
+  } catch (error) {
+    if (error instanceof RuntimeError) {
+      return {
+        steps: state.steps,
+        stdout: state.stdout,
+        error,
+      }
+    }
+
+    if (state.stepCount >= STEP_CAP) {
+      return {
+        steps: state.steps,
+        stdout: state.stdout,
+        error: new RuntimeError(0, 'STEP_LIMIT_EXCEEDED', 'Execution stopped: possible infinite loop (5000 step limit reached)'),
+        truncated: true,
+      }
+    }
+
+    throw error
+  }
+}
+
+// ============================================================================
+// Statement Execution
+// ============================================================================
+
+function executeBlock(state: ExecutionState, statements: Statement[]): void {
+  for (const stmt of statements) {
+    executeStatement(state, stmt)
+  }
+}
+
+function executeStatement(state: ExecutionState, stmt: Statement): void {
+  if (state.stepCount >= STEP_CAP) {
+    throw new RuntimeError(stmt.line, 'STEP_LIMIT_EXCEEDED', 'Step limit exceeded')
+  }
+
+  switch (stmt.kind) {
+    case 'ExprStmt':
+      evaluateExpression(state, stmt.expression)
+      break
+
+    case 'VarDeclStmt': {
+      for (const decl of stmt.declarators) {
+        let value: number | string | (number | string)[]
+
+        if (decl.initializer) {
+          if (Array.isArray(decl.initializer)) {
+            // Array initializer
+            value = decl.initializer.map(expr => evaluateExpression(state, expr).value) as any
+          } else {
+            // Single initializer
+            value = evaluateExpression(state, decl.initializer).value
+          }
+        } else {
+          // Default: 0 for numbers, empty string for char
+          value = stmt.declType === 'char' ? '' : 0
+        }
+
+        // Store in current scope
+        const scope = state.scopes[state.scopes.length - 1]
+        scope.set(decl.name, { type: stmt.declType, value })
+
+        // Record step
+        addStep(state, stmt.line, 'declare', `Declared ${stmt.declType} ${decl.name} = ${formatValue(value)}`)
+      }
+      break
+    }
+
+    case 'BlockStmt':
+      // Create new scope for block
+      state.scopes.push(new Map())
+      executeBlock(state, stmt.statements)
+      state.scopes.pop()
+      break
+
+    case 'ReturnStmt':
+      // For Milestone 3 (straight-line only), just stop execution
+      // In later milestones, this will unwind the call stack
+      if (stmt.value) {
+        evaluateExpression(state, stmt.value)
+      }
+      addStep(state, stmt.line, 'return', 'Return statement executed')
+      break
+
+    case 'BreakStmt':
+    case 'ContinueStmt':
+      // These require control flow; skip for Milestone 3
+      break
+
+    case 'IfStmt':
+    case 'ForStmt':
+    case 'WhileStmt':
+    case 'DoWhileStmt':
+    case 'SwitchStmt':
+      throw new RuntimeError(stmt.line, 'INVALID_OPERATION', 'Control flow not supported in Milestone 3')
+
+    default:
+      const _exhaustive: never = stmt
+      throw _exhaustive
+  }
+}
+
+// ============================================================================
+// Expression Evaluation
+// ============================================================================
+
+function evaluateExpression(state: ExecutionState, expr: Expression): Value {
+  if (state.stepCount >= STEP_CAP) {
+    throw new RuntimeError(expr.line, 'STEP_LIMIT_EXCEEDED', 'Step limit exceeded')
+  }
+
+  switch (expr.kind) {
+    case 'IntLiteral':
+      return { type: 'int', value: expr.value }
+
+    case 'FloatLiteral':
+      return { type: 'float', value: expr.value }
+
+    case 'CharLiteral':
+      return { type: 'char', value: String.fromCharCode(expr.value) }
+
+    case 'StringLiteral':
+      // String literals are not stored as variables; they're passed to printf
+      return { type: 'char', value: expr.value }
+
+    case 'Identifier': {
+      const val = lookupVariable(state, expr.name)
+      if (!val) {
+        throw new RuntimeError(expr.line, 'UNDEFINED_VARIABLE', `Undefined variable: ${expr.name}`)
+      }
+      return val
+    }
+
+    case 'BinaryExpr':
+      return evaluateBinaryExpr(state, expr)
+
+    case 'UnaryExpr':
+      return evaluateUnaryExpr(state, expr)
+
+    case 'PostfixExpr': {
+      const operandVal = evaluateExpression(state, expr.operand)
+      const oldValue = operandVal.value
+      const newValue = expr.operator === '++' ? toNumber(oldValue) + 1 : toNumber(oldValue) - 1
+      updateVariable(state, expr.operand, newValue)
+      // Return old value for postfix
+      return { type: operandVal.type, value: oldValue }
+    }
+
+    case 'CallExpr':
+      return evaluateCallExpr(state, expr)
+
+    case 'ArrayAccessExpr': {
+      const arrayVal = evaluateExpression(state, expr.array)
+      const indexVal = evaluateExpression(state, expr.index)
+      const index = toNumber(indexVal.value)
+
+      if (!Array.isArray(arrayVal.value)) {
+        throw new RuntimeError(expr.line, 'INVALID_OPERATION', 'Array access on non-array')
+      }
+
+      if (index < 0 || index >= arrayVal.value.length) {
+        throw new RuntimeError(expr.line, 'ARRAY_OUT_OF_BOUNDS', `Array index ${index} out of bounds (size ${arrayVal.value.length})`)
+      }
+
+      return { type: 'int', value: arrayVal.value[index] }
+    }
+
+    case 'TernaryExpr': {
+      const condition = evaluateExpression(state, expr.condition)
+      return isTruthy(condition.value)
+        ? evaluateExpression(state, expr.consequent)
+        : evaluateExpression(state, expr.alternate)
+    }
+
+    case 'CastExpr': {
+      const val = evaluateExpression(state, expr.operand)
+      const numVal = toNumber(val.value)
+      return { type: expr.targetType, value: numVal }
+    }
+
+    default:
+      const _exhaustive: never = expr
+      throw _exhaustive
+  }
+}
+
+function evaluateBinaryExpr(state: ExecutionState, expr: any): Value {
+  const left = evaluateExpression(state, expr.left)
+  const right = evaluateExpression(state, expr.right)
+
+  const l = toNumber(left.value)
+  const r = toNumber(right.value)
+
+  switch (expr.operator) {
+    case '+':
+      return { type: 'int', value: l + r }
+    case '-':
+      return { type: 'int', value: l - r }
+    case '*':
+      return { type: 'int', value: l * r }
+    case '/':
+      if (r === 0) {
+        throw new RuntimeError(expr.line, 'DIVISION_BY_ZERO', 'Division by zero')
+      }
+      return { type: 'int', value: Math.floor(l / r) }
+    case '%':
+      if (r === 0) {
+        throw new RuntimeError(expr.line, 'DIVISION_BY_ZERO', 'Modulo by zero')
+      }
+      return { type: 'int', value: l % r }
+    case '==':
+      return { type: 'int', value: l === r ? 1 : 0 }
+    case '!=':
+      return { type: 'int', value: l !== r ? 1 : 0 }
+    case '<':
+      return { type: 'int', value: l < r ? 1 : 0 }
+    case '>':
+      return { type: 'int', value: l > r ? 1 : 0 }
+    case '<=':
+      return { type: 'int', value: l <= r ? 1 : 0 }
+    case '>=':
+      return { type: 'int', value: l >= r ? 1 : 0 }
+    case '&&':
+      return { type: 'int', value: isTruthy(left.value) && isTruthy(right.value) ? 1 : 0 }
+    case '||':
+      return { type: 'int', value: isTruthy(left.value) || isTruthy(right.value) ? 1 : 0 }
+    case '=': {
+      // Assignment: update left side and return right value
+      updateVariable(state, expr.left, right.value)
+      addStep(state, expr.line, 'assign', `Assigned ${right.value} to ${getExprName(expr.left)}`)
+      return right
+    }
+    case '+=':
+    case '-=':
+    case '*=':
+    case '/=':
+    case '%=': {
+      const oldVal = toNumber(left.value)
+      let newVal = oldVal
+      switch (expr.operator) {
+        case '+=':
+          newVal = oldVal + r
+          break
+        case '-=':
+          newVal = oldVal - r
+          break
+        case '*=':
+          newVal = oldVal * r
+          break
+        case '/=':
+          if (r === 0) throw new RuntimeError(expr.line, 'DIVISION_BY_ZERO', 'Division by zero')
+          newVal = Math.floor(oldVal / r)
+          break
+        case '%=':
+          if (r === 0) throw new RuntimeError(expr.line, 'DIVISION_BY_ZERO', 'Modulo by zero')
+          newVal = oldVal % r
+          break
+      }
+      updateVariable(state, expr.left, newVal)
+      addStep(state, expr.line, 'assign', `Updated ${getExprName(expr.left)} to ${newVal}`)
+      return { type: 'int', value: newVal }
+    }
+    default:
+      throw new RuntimeError(expr.line, 'INVALID_OPERATION', `Unknown operator: ${expr.operator}`)
+  }
+}
+
+function evaluateUnaryExpr(state: ExecutionState, expr: any): Value {
+  const operand = evaluateExpression(state, expr.operand)
+
+  switch (expr.operator) {
+    case '-':
+      return { type: 'int', value: -toNumber(operand.value) }
+    case '!':
+      return { type: 'int', value: isTruthy(operand.value) ? 0 : 1 }
+    case '++': {
+      if (!expr.isPrefix) {
+        throw new RuntimeError(expr.line, 'INVALID_OPERATION', 'Postfix ++ should be handled separately')
+      }
+      const newVal = toNumber(operand.value) + 1
+      updateVariable(state, expr.operand, newVal)
+      return { type: 'int', value: newVal }
+    }
+    case '--': {
+      if (!expr.isPrefix) {
+        throw new RuntimeError(expr.line, 'INVALID_OPERATION', 'Postfix -- should be handled separately')
+      }
+      const newVal = toNumber(operand.value) - 1
+      updateVariable(state, expr.operand, newVal)
+      return { type: 'int', value: newVal }
+    }
+    default:
+      throw new RuntimeError(expr.line, 'INVALID_OPERATION', `Unknown unary operator: ${expr.operator}`)
+  }
+}
+
+function evaluateCallExpr(state: ExecutionState, expr: any): Value {
+  // Special handling for printf
+  if (expr.callee.name === 'printf') {
+    return handlePrintf(state, expr.args, expr.line)
+  }
+
+  throw new RuntimeError(expr.line, 'UNDEFINED_FUNCTION', `Function ${expr.callee.name}() not found`)
+}
+
+// ============================================================================
+// printf Implementation
+// ============================================================================
+
+function handlePrintf(state: ExecutionState, args: Expression[], line: number): Value {
+  if (args.length === 0) {
+    throw new RuntimeError(line, 'INVALID_OPERATION', 'printf requires at least a format string')
+  }
+
+  const formatVal = evaluateExpression(state, args[0])
+  const format = String(formatVal.value)
+
+  let output = ''
+  let argIndex = 1
+  let i = 0
+
+  while (i < format.length) {
+    if (format[i] === '%' && i + 1 < format.length) {
+      const specifier = format[i + 1]
+      if (specifier === '%') {
+        output += '%'
+        i += 2
+      } else if (specifier === 'd' || specifier === 'i') {
+        // Integer
+        if (argIndex < args.length) {
+          const val = evaluateExpression(state, args[argIndex])
+          output += String(Math.floor(toNumber(val.value)))
+          argIndex++
+        }
+        i += 2
+      } else if (specifier === 'f') {
+        // Float
+        if (argIndex < args.length) {
+          const val = evaluateExpression(state, args[argIndex])
+          output += String(toNumber(val.value))
+          argIndex++
+        }
+        i += 2
+      } else if (specifier === 'c') {
+        // Character
+        if (argIndex < args.length) {
+          const val = evaluateExpression(state, args[argIndex])
+          const charCode = Math.floor(toNumber(val.value))
+          output += String.fromCharCode(charCode)
+          argIndex++
+        }
+        i += 2
+      } else if (specifier === 's') {
+        // String
+        if (argIndex < args.length) {
+          const val = evaluateExpression(state, args[argIndex])
+          output += String(val.value)
+          argIndex++
+        }
+        i += 2
+      } else {
+        output += format[i]
+        i++
+      }
+    } else if (format[i] === '\\' && i + 1 < format.length) {
+      const escaped = format[i + 1]
+      switch (escaped) {
+        case 'n':
+          output += '\n'
+          i += 2
+          break
+        case 't':
+          output += '\t'
+          i += 2
+          break
+        case '\\':
+          output += '\\'
+          i += 2
+          break
+        default:
+          output += format[i]
+          i++
+      }
+    } else {
+      output += format[i]
+      i++
+    }
+  }
+
+  state.stdout += output
+  addStep(state, line, 'output', `printf output: ${formatValue(output)}`)
+
+  return { type: 'int', value: output.length }
+}
+
+// ============================================================================
+// Variable Management
+// ============================================================================
+
+function lookupVariable(state: ExecutionState, name: string): Value | undefined {
+  // Search from innermost scope outward
+  for (let i = state.scopes.length - 1; i >= 0; i--) {
+    const val = state.scopes[i].get(name)
+    if (val) return val
+  }
+  return undefined
+}
+
+function updateVariable(state: ExecutionState, lvalue: Expression, newValue: any): void {
+  if (lvalue.kind === 'Identifier') {
+    // Find scope containing this variable
+    for (let i = state.scopes.length - 1; i >= 0; i--) {
+      if (state.scopes[i].has(lvalue.name)) {
+        const oldVal = state.scopes[i].get(lvalue.name)!
+        state.scopes[i].set(lvalue.name, { type: oldVal.type, value: newValue })
+        return
+      }
+    }
+    // If not found, create in current scope
+    state.scopes[state.scopes.length - 1].set(lvalue.name, { type: 'int', value: newValue })
+  } else if (lvalue.kind === 'ArrayAccessExpr') {
+    const arrayVal = evaluateExpression(state, lvalue.array)
+    const indexVal = evaluateExpression(state, lvalue.index)
+    const index = Math.floor(toNumber(indexVal.value))
+    if (Array.isArray(arrayVal.value)) {
+      arrayVal.value[index] = newValue
+    }
+  }
+}
+
+// ============================================================================
+// Helper Functions
+// ============================================================================
+
+function toNumber(val: any): number {
+  if (typeof val === 'number') return val
+  if (typeof val === 'string') {
+    const parsed = parseInt(val, 10)
+    return isNaN(parsed) ? val.charCodeAt(0) : parsed
+  }
+  if (Array.isArray(val)) return val.length
+  return 0
+}
+
+function isTruthy(val: any): boolean {
+  if (typeof val === 'number') return val !== 0
+  if (typeof val === 'string') return val !== '' && val !== '\0'
+  if (Array.isArray(val)) return val.length > 0
+  return false
+}
+
+function formatValue(val: any): string {
+  if (typeof val === 'string') return `"${val}"`
+  return String(val)
+}
+
+function getExprName(expr: Expression): string {
+  if (expr.kind === 'Identifier') return expr.name
+  if (expr.kind === 'ArrayAccessExpr' && expr.array.kind === 'Identifier') {
+    return `${(expr.array as any).name}[...]`
+  }
+  return 'variable'
+}
+
+function buildScopeFromState(state: ExecutionState): Scope {
+  const variables: Variable[] = []
+  const scope = state.scopes[state.scopes.length - 1]
+  for (const [name, val] of scope) {
+    variables.push({
+      name,
+      type: val.type as any,
+      value: val.value,
+      justChanged: false,
+    })
+  }
+  return { kind: 'global', label: 'global', variables }
+}
+
+function addStep(state: ExecutionState, line: number, eventType: string, description: string): void {
+  state.stepCount++
+  const event: StepEvent = { type: eventType, variable: '' } as any
+
+  const step: Step = {
+    index: state.steps.length,
+    line,
+    description,
+    globals: buildScopeFromState(state),
+    callStack: [],
+    stdout: state.stdout,
+    event,
+  }
+
+  state.steps.push(step)
+}
