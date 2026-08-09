@@ -26,3 +26,18 @@
 .editor-input :global(.cm-gutterMarker) {
   color: #858585;
 }
+
+/* Current execution line highlight */
+:global(.editor-input .cm-current-execution-line) {
+  background-color: rgba(255, 193, 7, 0.2) !important;
+  border-left: 4px solid #ffc107 !important;
+  margin-left: -4px;
+  padding-left: 4px;
+  box-shadow: inset -2px 0 0 rgba(255, 193, 7, 0.3);
+}
+
+:global(.editor-input .cm-current-execution-line .cm-gutterElement) {
+  background-color: rgba(255, 193, 7, 0.2) !important;
+  color: #ffc107 !important;
+  font-weight: bold;
+}

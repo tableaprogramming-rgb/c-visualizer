@@ -5,12 +5,6 @@ import '../styles/StepScrubber.css'
 export function StepScrubber() {
   const { hasTrace, runResult, currentStepIndex, setCurrentStepIndex } = useTrace()
 
-  if (!hasTrace || !runResult) {
-    return null
-  }
-
-  const maxStep = runResult.steps.length - 1
-
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       setCurrentStepIndex(parseInt(e.target.value, 10))
@@ -22,9 +16,15 @@ export function StepScrubber() {
     setCurrentStepIndex(Math.max(0, currentStepIndex - 1))
   }, [currentStepIndex, setCurrentStepIndex])
 
+  const maxStep = runResult?.steps?.length ? runResult.steps.length - 1 : 0
+
   const handleNextStep = useCallback(() => {
     setCurrentStepIndex(Math.min(maxStep, currentStepIndex + 1))
   }, [currentStepIndex, maxStep, setCurrentStepIndex])
+
+  if (!hasTrace || !runResult) {
+    return null
+  }
 
   return (
     <div className="step-scrubber">
