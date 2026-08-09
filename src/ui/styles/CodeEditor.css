@@ -13,6 +13,9 @@
   font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
   font-size: 14px;
   line-height: 1.6;
+  --cm-highlight-bg: rgba(255, 193, 7, 0.25);
+  --cm-highlight-border: #ffc107;
+  --cm-highlight-shadow: rgba(255, 193, 7, 0.3);
 }
 
 .editor-input :global(.cm-editor) {
@@ -27,17 +30,26 @@
   color: #858585;
 }
 
-/* Current execution line highlight */
-:global(.editor-input .cm-current-execution-line) {
-  background-color: rgba(255, 193, 7, 0.2) !important;
-  border-left: 4px solid #ffc107 !important;
-  margin-left: -4px;
-  padding-left: 4px;
-  box-shadow: inset -2px 0 0 rgba(255, 193, 7, 0.3);
-}
+/* Current execution line highlight theme
+   The following CSS variables control the appearance of the execution line highlight.
+   Edit these to customize the visual style for your teaching context.
 
-:global(.editor-input .cm-current-execution-line .cm-gutterElement) {
-  background-color: rgba(255, 193, 7, 0.2) !important;
-  color: #ffc107 !important;
-  font-weight: bold;
+   Usage: Variables are applied via inline styles in CodeEditor.tsx
+   to ensure compatibility with CodeMirror's decoration system.
+*/
+
+/* Light theme alternative (uncomment to use):
+.editor-input {
+  --cm-highlight-bg: rgba(255, 193, 7, 0.15);
+  --cm-highlight-border: #ff9800;
+  --cm-highlight-shadow: rgba(255, 193, 7, 0.2);
 }
+*/
+
+/* High contrast alternative (uncomment to use):
+.editor-input {
+  --cm-highlight-bg: rgba(255, 193, 7, 0.35);
+  --cm-highlight-border: #ff6f00;
+  --cm-highlight-shadow: rgba(255, 193, 7, 0.4);
+}
+*/

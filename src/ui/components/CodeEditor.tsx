@@ -11,6 +11,7 @@ import '../styles/CodeEditor.css'
 const setCurrentLineEffect = StateEffect.define<number | null>()
 
 // Create a state field to track the current line with decorations
+// Uses CSS variables defined in CodeEditor.css for easy theming
 const currentLineField = StateField.define({
   create: () => RangeSet.empty,
   update(decorations: any, tr: any) {
@@ -25,7 +26,8 @@ const currentLineField = StateField.define({
         return RangeSet.of(
           Decoration.line({
             attributes: {
-              style: 'background-color: rgba(255, 193, 7, 0.25); border-left: 4px solid #ffc107; padding-left: 4px;',
+              // Use CSS variables for colors, defined in CodeEditor.css for easy theming
+              style: 'background-color: var(--cm-highlight-bg); border-left: 4px solid var(--cm-highlight-border); box-shadow: inset -2px 0 0 var(--cm-highlight-shadow); padding-left: 4px;',
             },
           }).range(line.from)
         )
