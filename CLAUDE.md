@@ -227,6 +227,8 @@ The current execution line is highlighted in the CodeEditor using CodeMirror 6's
 - `useEffect(() => { editorViewRef.current.dispatch({ effects: setCurrentLineEffect.of(lineNum) }) }, [currentLine])` triggers updates reactively
 - **Key insight**: CodeMirror's decoration system handles inline styles reliably; CSS class-based decorations don't work as expected
 
+**Line numbering**: Both the tracer (lexer) and CodeMirror use 1-indexed line numbers. When getting a line from `Step.line`, pass it directly to `tr.state.doc.line(lineNum)` with no offset. The tracer's line numbers correspond exactly to CodeMirror's.
+
 **CSS Variables Strategy**:
 - Define theme colors as CSS custom properties in `.editor-input { --cm-highlight-bg: ... }`
 - Reference via `var()` in inline styles: `style: 'background-color: var(--cm-highlight-bg)'`

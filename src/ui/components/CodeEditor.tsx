@@ -21,7 +21,7 @@ const currentLineField = StateField.define({
         if (lineNum === null) {
           return RangeSet.empty
         }
-        const line = tr.state.doc.line(lineNum + 1) // line numbers in doc are 1-indexed
+        const line = tr.state.doc.line(lineNum) // tracer and CodeMirror both use 1-indexed lines
         if (!line) return RangeSet.empty
         return RangeSet.of(
           Decoration.line({
