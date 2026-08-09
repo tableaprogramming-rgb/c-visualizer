@@ -1,6 +1,14 @@
 import React, { createContext, useContext, useState, useCallback } from 'react'
 import type { RunResult } from '../../interpreter'
 
+const HELLO_WORLD_TEMPLATE = `void main() {
+  printf("Hello, World!\\n");
+
+  // TODO: Write your code here!
+  // Try modifying the string, adding variables, or using loops.
+  // Click "Run" to execute, then use the scrubber to step through.
+}`
+
 interface TraceContextType {
   source: string
   setSource: (source: string) => void
@@ -17,7 +25,7 @@ interface TraceContextType {
 const TraceContext = createContext<TraceContextType | undefined>(undefined)
 
 export function TraceProvider({ children }: { children: React.ReactNode }) {
-  const [source, setSource] = useState('')
+  const [source, setSource] = useState(HELLO_WORLD_TEMPLATE)
   const [runResult, setRunResult] = useState<RunResult | null>(null)
   const [currentStepIndex, setCurrentStepIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
