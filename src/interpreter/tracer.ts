@@ -288,7 +288,7 @@ function executeStatement(state: ExecutionState, stmt: Statement): void {
         scope.set(decl.name, { type: stmt.declType, value })
 
         // Record step
-        addStep(state, stmt.line, 'declare', `Declared ${stmt.declType} ${decl.name} = ${formatValue(value)}`)
+        addStep(state, stmt.line, 'declare', `Declared ${stmt.declType} ${decl.name} = ${formatValue(value)}`, decl.name)
       }
       break
     }
@@ -473,7 +473,8 @@ function evaluateBinaryExpr(state: ExecutionState, expr: any): Value {
     case '=': {
       // Assignment: update left side and return right value
       updateVariable(state, expr.left, right.value)
-      addStep(state, expr.line, 'assign', `Assigned ${right.value} to ${getExprName(expr.left)}`)
+      const varName = getExprName(expr.left)
+      addStep(state, expr.line, 'assign', `Assigned ${right.value} to ${varName}`, varName)
       return right
     }
     case '+=':
@@ -503,7 +504,8 @@ function evaluateBinaryExpr(state: ExecutionState, expr: any): Value {
           break
       }
       updateVariable(state, expr.left, newVal)
-      addStep(state, expr.line, 'assign', `Updated ${getExprName(expr.left)} to ${newVal}`)
+      const varName = getExprName(expr.left)
+      addStep(state, expr.line, 'assign', `Updated ${varName} to ${newVal}`, varName)
       return { type: 'int', value: newVal }
     }
     default:
@@ -763,7 +765,8 @@ function getExprName(expr: Expression): string {
 
 function buildScopeFromState(state: ExecutionState): Scope {
   const variables: Variable[] = []
-  const scope = state.scopes[state.scopes.length - 1]
+  // Always get the GLOBAL scope, which is at index 0
+  const scope = state.scopes[0]
   for (const [name, val] of scope) {
     variables.push({
       name,
@@ -784,9 +787,40 @@ function buildCallStack(state: ExecutionState): any[] {
   }))
 }
 
-function addStep(state: ExecutionState, line: number, eventType: string, description: string): void {
+function addStep(
+  state: ExecutionState,
+  line: number,
+  eventType: string,
+  description: string,
+  variableName?: string
+): void {
   state.stepCount++
-  const event: StepEvent = { type: eventType, variable: '' } as any
+
+  // Build event object with proper typing
+  let event: StepEvent
+  if (eventType === 'declare' || eventType === 'assign') {
+    event = { type: eventType, variable: variableName || '' } as any
+  } else if (eventType === 'condition') {
+    // For now, conditions don't have a specific target; they evaluate a boolean
+    event = { type: 'condition', result: description.includes('true') } as any
+  } else if (eventType === 'call') {
+    const funcMatch = description.match(/Called (\w+)\(\)/)
+    event = { type: 'call', function: funcMatch ? funcMatch[1] : '' } as any
+  } else if (eventType === 'return') {
+    const funcMatch = description.match(/Returned from (\w+)\(\)/)
+    event = { type: 'return', function: funcMatch ? funcMatch[1] : '' } as any
+  } else if (eventType === 'loop-iteration') {
+    event = { type: 'loop-iteration' }
+  } else if (eventType === 'output') {
+    const textMatch = description.match(/printf output: (.*)/)
+    event = { type: 'output', text: textMatch ? textMatch[1] : description } as any
+  } else if (eventType === 'program-start') {
+    event = { type: 'program-start' }
+  } else if (eventType === 'program-end') {
+    event = { type: 'program-end' }
+  } else {
+    event = { type: eventType, variable: '' } as any
+  }
 
   const step: Step = {
     index: state.steps.length,
