@@ -18,10 +18,11 @@ const currentLineField = StateField.define({
     for (const e of tr.effects) {
       if (e.is(setCurrentLineEffect)) {
         const lineNum = e.value
-        if (lineNum === null) {
+        if (lineNum === null || lineNum === 0) {
+          // line 0 is program-start, which doesn't have a visible line to highlight
           return RangeSet.empty
         }
-        const line = tr.state.doc.line(lineNum) // tracer and CodeMirror both use 1-indexed lines
+        const line = tr.state.doc.line(lineNum) // tracer uses 1-indexed lines, CodeMirror also uses 1-indexed
         if (!line) return RangeSet.empty
         return RangeSet.of(
           Decoration.line({
